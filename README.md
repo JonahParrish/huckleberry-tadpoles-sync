@@ -87,17 +87,19 @@ Pick a time after pickup. Daycare reports are usually published at checkout, and
 **If you change the time zone or hour, also change `triggers.crons`.** Cloudflare's cron schedules run in UTC, so the Worker fires at two UTC hours, one matching standard time and one matching daylight saving time. It skips whichever one isn't `SYNC_HOUR` in your time zone. For example, 5pm Eastern is 22:00 UTC in winter and 21:00 UTC in summer:
 
 ```jsonc
-"crons": ["0 21 * * 1-5", "0 22 * * 1-5"]
+"crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]
 ```
 
 | Your zone, 5pm | Crons (UTC) |
 |---|---|
-| US Eastern | `0 21 * * 1-5`, `0 22 * * 1-5` |
-| US Central | `0 22 * * 1-5`, `0 23 * * 1-5` |
-| US Mountain | `0 23 * * 1-5`, `0 0 * * 2-6` |
-| US Pacific | `0 0 * * 2-6`, `0 1 * * 2-6` |
+| US Eastern | `0 21 * * mon-fri`, `0 22 * * mon-fri` |
+| US Central | `0 22 * * mon-fri`, `0 23 * * mon-fri` |
+| US Mountain | `0 23 * * mon-fri`, `0 0 * * tue-sat` |
+| US Pacific | `0 0 * * tue-sat`, `0 1 * * tue-sat` |
 
-When 5pm local is after midnight UTC, the UTC day is one later. That's why those rows use `2-6` (Tuesday–Saturday UTC), which is still Monday–Friday where you live. Zones without daylight saving only need one cron.
+When 5pm local is after midnight UTC, the UTC day is one later. That's why those rows use `tue-sat` (Tuesday–Saturday UTC), which is still Monday–Friday where you live. Zones without daylight saving only need one cron.
+
+Write weekdays as names, not numbers. [Cloudflare numbers them 1 = Sunday through 7 = Saturday](https://developers.cloudflare.com/workers/configuration/cron-triggers/), unlike standard Unix cron, so `1-5` would run Sunday–Thursday and skip Friday.
 
 ### 3. Set up notifications
 
@@ -277,7 +279,7 @@ For example, **7:30pm US Eastern during daylight saving time (UTC−4)** is 23:3
 
 ```jsonc
 "triggers": {
-  "crons": ["0 21 * * 1-5", "0 22 * * 1-5", "30 23 * * *"]
+  "crons": ["0 21 * * mon-fri", "0 22 * * mon-fri", "30 23 * * *"]
 },
 "vars": {
   // Keep the other existing vars.
