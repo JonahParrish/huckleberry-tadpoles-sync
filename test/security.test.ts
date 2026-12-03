@@ -85,7 +85,7 @@ describe("notification and error privacy", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 		try {
-			await worker.scheduled({ scheduledTime: Date.parse("2026-06-12T21:00:00Z"), cron: "0 21 * * 1-5" } as ScheduledController, env, {} as ExecutionContext);
+			await worker.scheduled({ scheduledTime: Date.parse("2026-06-12T21:00:00Z"), cron: "0 21 * * mon-fri" } as ScheduledController, env, {} as ExecutionContext);
 			expect(log).toHaveBeenCalledWith("Scheduled sync completed");
 			expect(log).toHaveBeenCalledWith("Notification accepted by ntfy", { status: 200 });
 			const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -253,7 +253,7 @@ describe("deployed notification test", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 		try {
-			await worker.scheduled({ scheduledTime: Date.parse("2026-06-12T22:00:00Z"), cron: "0 22 * * 1-5" } as ScheduledController, env, {} as ExecutionContext);
+			await worker.scheduled({ scheduledTime: Date.parse("2026-06-12T22:00:00Z"), cron: "0 22 * * mon-fri" } as ScheduledController, env, {} as ExecutionContext);
 			expect(syncDate).not.toHaveBeenCalled();
 			expect(fetchMock).not.toHaveBeenCalled();
 			expect(log).not.toHaveBeenCalledWith("Notification accepted by ntfy", expect.anything());

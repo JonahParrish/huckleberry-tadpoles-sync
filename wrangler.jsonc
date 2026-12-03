@@ -8,7 +8,8 @@
   "triggers": {
     // 5pm Eastern, after pickup. Cron is UTC, so fire at both 21:00 (EDT) and 22:00 (EST);
     // the handler skips whichever one isn't SYNC_HOUR in TIMEZONE.
-    "crons": ["0 21 * * 1-5", "0 22 * * 1-5"]
+    // Use day names: Cloudflare numbers weekdays 1=Sunday, so "1-5" would mean Sunday-Thursday.
+    "crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]
   },
   "vars": {
     "TIMEZONE": "America/New_York",

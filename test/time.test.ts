@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { localDate, localDayBounds, localHour, utcOffsetMinutes } from "../src/time";
 
@@ -16,6 +17,11 @@ describe("time helpers", () => {
 			expect(fires).toEqual([expectedUtcHour]);
 		}
 		expect(localDate(new Date(Date.UTC(2026, 9, 30, 21)), TZ)).toBe("2026-10-30");
+	});
+
+	it("schedules the crons by weekday name (Cloudflare reads 1-5 as Sunday-Thursday)", () => {
+		const config = readFileSync("wrangler.jsonc", "utf8");
+		expect(config).toContain('"crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]');
 	});
 
 	it("computes local day bounds", () => {
