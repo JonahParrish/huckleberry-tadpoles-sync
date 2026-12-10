@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../src/notify";
 
 const env = { NTFY_SERVER: "https://ntfy.sh", NTFY_TOPIC: "secret-topic" } as Env;
@@ -23,8 +23,50 @@ describe("notify", () => {
 	});
 
 	it("throws when ntfy rejects the message", async () => {
-		vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 429 })));
-		await expect(notify(env, "t", "m")).rejects.toMatchObject({ stage: "ntfy-publish", status: 429 });
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 403 })));
+		await expect(notify(env, "t", "m")).rejects.toMatchObject({ stage: "ntfy-publish", status: 403 });
+	});
+});
+
+describe("rate limiting", () => {
+	const ack = () => Response.json({ event: "message", topic: env.NTFY_TOPIC, id: "test-id" });
+	const limited = (retryAfter?: string) => new Response("slow down", { status: 429, headers: retryAfter ? { "Retry-After": retryAfter } : {} });
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.spyOn(console, "log").mockImplementation(() => {});
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it("retries after a 429, honoring Retry-After, and resends the same message", async () => {
+		const fetchMock = vi.fn().mockResolvedValueOnce(limited("7")).mockResolvedValueOnce(ack());
+		vi.stubGlobal("fetch", fetchMock);
+		const pending = notify(env, "t", "m");
+		await vi.advanceTimersByTimeAsync(6_999);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await expect(pending).resolves.toEqual({ accepted: true, status: 200 });
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(fetchMock.mock.calls[1][1].body).toBe(fetchMock.mock.calls[0][1].body);
+	});
+
+	it("gives up after repeated 429s and reports the status", async () => {
+		const fetchMock = vi.fn().mockImplementation(async () => limited());
+		vi.stubGlobal("fetch", fetchMock);
+		const pending = expect(notify(env, "t", "m")).rejects.toMatchObject({ stage: "ntfy-publish", status: 429 });
+		await vi.runAllTimersAsync();
+		await pending;
+		expect(fetchMock).toHaveBeenCalledTimes(5);
+	});
+
+	it("does not retry other errors", async () => {
+		const fetchMock = vi.fn().mockImplementation(async () => new Response("nope", { status: 500 }));
+		vi.stubGlobal("fetch", fetchMock);
+		await expect(notify(env, "t", "m")).rejects.toMatchObject({ status: 500 });
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });
 
