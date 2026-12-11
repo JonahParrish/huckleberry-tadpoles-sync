@@ -163,7 +163,7 @@
             "parent": false,
             "deleted": false,
             "action_time": 1781271780,
-            "note": null,
+            "note": "Only finished half, topped off later",
             "bathroom_type": null,
             "event_ids": null,
             "meal_type": "bottle",
@@ -179,7 +179,7 @@
             "parent": false,
             "deleted": false,
             "action_time": 1781272500,
-            "note": null,
+            "note": "  Blowout, changed outfit \n",
             "bathroom_type": "diaper",
             "event_ids": [
               "wet",
@@ -214,7 +214,7 @@
             "parent": false,
             "deleted": false,
             "action_time": 1781280600,
-            "note": null,
+            "note": "   ",
             "bathroom_type": "diaper",
             "event_ids": [
               "wet"
@@ -248,7 +248,7 @@
             "parent": false,
             "deleted": false,
             "action_time": 1781286120,
-            "note": null,
+            "note": "Slight redness",
             "bathroom_type": "diaper",
             "event_ids": [
               "wet",

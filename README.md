@@ -34,12 +34,13 @@ When it finishes, it sends a push notification to your phone (via [ntfy](https:/
 | Diaper: neither | Diaper: dry |
 | Diaper cream | Note "Diaper cream" on that diaper |
 | Bottle, with amount | Bottle, in **ounces**. Contents: breast milk, formula, or "Other". **Blank contents count as breast milk.** |
+| Teacher's note on a diaper or bottle | That entry's note (after "Diaper cream", if both) |
 | Nap with start and end | Sleep |
 
 **Skipped on purpose:**
 
 - **Entries a parent added at drop-off** (e.g. "last diaper at home", "woke up at 6:10"). They describe time at home, which you've presumably already logged in Huckleberry.
-- **Teacher notes and photos.**
+- **Standalone teacher notes and photos.** Notes the teacher writes on a diaper or bottle *are* synced (see above), but they only reach Huckleberry the first time that entry syncs. Notifications say an entry has a "teacher note" without including its text.
 - **Anything it doesn't understand yet**, such as solid meals or potty trips. These are listed as "not synced" in the authenticated dry-run response (and detailed notifications if enabled), so you can add them by hand.
 
 ### No duplicates

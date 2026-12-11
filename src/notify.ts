@@ -6,12 +6,17 @@ export function describeEntry(entry: PlannedEntry, timeZone: string): string {
 	const time = (sec: number) => new Date(sec * 1000).toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
 	switch (entry.kind) {
 		case "diaper":
-			return `${time(entry.start)} diaper (${entry.mode}${entry.notes ? `, ${entry.notes.toLowerCase()}` : ""})`;
+			return `${time(entry.start)} diaper (${[entry.mode, entry.diaperCream && "diaper cream", teacherNote(entry)].filter(Boolean).join(", ")})`;
 		case "bottle":
-			return `${time(entry.start)} bottle (${entry.amount ?? "?"} ${entry.units} ${entry.bottleType.toLowerCase()})`;
+			return `${time(entry.start)} bottle (${[`${entry.amount ?? "?"} ${entry.units} ${entry.bottleType.toLowerCase()}`, teacherNote(entry)].filter(Boolean).join(", ")})`;
 		case "sleep":
 			return `${time(entry.start)}–${time(entry.end)} nap`;
 	}
+}
+
+/** Notifications pass through a third-party ntfy server, so they only flag that a teacher note exists. */
+function teacherNote(entry: { teacherNote?: string }): string | undefined {
+	return entry.teacherNote ? "teacher note" : undefined;
 }
 
 export function summarize(result: SyncResult, timeZone: string): { subject: string; text: string } {

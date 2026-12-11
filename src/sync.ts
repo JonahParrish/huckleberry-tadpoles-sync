@@ -1,7 +1,7 @@
 import { SyncFailure, UpstreamHttpError, type SyncStage } from "./errors";
 import { double } from "./firestore";
 import { HuckleberryClient, type Interval, type TrackerCollection } from "./huckleberry";
-import { planReport, type PlannedEntry, type Skipped } from "./mapping";
+import { huckleberryNotes, planReport, type PlannedEntry, type Skipped } from "./mapping";
 import { TadpolesClient } from "./tadpoles";
 import { localDayBounds, utcOffsetMinutes } from "./time";
 
@@ -125,7 +125,7 @@ function intervalData(entry: PlannedEntry, timeZone: string): Record<string, unk
 	const offset = double(utcOffsetMinutes(entry.start, timeZone));
 	switch (entry.kind) {
 		case "diaper":
-			return { start: double(entry.start), lastUpdated: now, mode: entry.mode, offset, notes: entry.notes };
+			return { start: double(entry.start), lastUpdated: now, mode: entry.mode, offset, notes: huckleberryNotes(entry) };
 		case "bottle":
 			return {
 				mode: "bottle",
@@ -136,6 +136,7 @@ function intervalData(entry: PlannedEntry, timeZone: string): Record<string, unk
 				units: entry.units,
 				offset,
 				end_offset: offset,
+				notes: huckleberryNotes(entry),
 			};
 		case "sleep":
 			return {

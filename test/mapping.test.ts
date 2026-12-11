@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planReport } from "../src/mapping";
+import { huckleberryNotes, planReport } from "../src/mapping";
 import type { TadpolesDailyReport } from "../src/tadpoles";
 import fixture from "./fixtures/daily-report.json";
 
@@ -27,14 +27,25 @@ describe("planReport", () => {
 
 	it("maps diaper events to Huckleberry modes", () => {
 		const diapers = plan.entries.filter((e) => e.kind === "diaper");
-		expect(diapers.map((d) => [d.mode, d.notes])).toEqual([
-			["pee", undefined],
-			["pee", undefined],
-			["both", undefined],
-			["pee", undefined],
-			["both", "Diaper cream"],
-			["both", "Diaper cream"],
+		expect(diapers.map((d) => [d.mode, d.diaperCream])).toEqual([
+			["pee", false],
+			["pee", false],
+			["both", false],
+			["pee", false],
+			["both", true],
+			["both", true],
 		]);
+	});
+
+	it("carries teacher notes into Huckleberry notes, alongside diaper cream", () => {
+		expect(plan.entries.map(huckleberryNotes).filter(Boolean)).toEqual([
+			"Only finished half, topped off later",
+			"Blowout, changed outfit",
+			"Diaper cream. Slight redness",
+			"Diaper cream",
+		]);
+		// Whitespace-only notes are ignored.
+		expect(plan.entries.find((e) => e.sourceId === "entry-13")).not.toHaveProperty("teacherNote", expect.anything());
 	});
 
 	it("defaults blank bottle contents to breast milk, in ounces", () => {
