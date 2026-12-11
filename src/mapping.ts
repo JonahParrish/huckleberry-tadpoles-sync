@@ -4,8 +4,8 @@ export type DiaperMode = "pee" | "poo" | "both" | "dry";
 export type BottleType = "Breast Milk" | "Formula" | "Other";
 
 export type PlannedEntry =
-	| { kind: "diaper"; sourceId: string; start: number; mode: DiaperMode; notes?: string }
-	| { kind: "bottle"; sourceId: string; start: number; amount?: number; units: "oz"; bottleType: BottleType }
+	| { kind: "diaper"; sourceId: string; start: number; mode: DiaperMode; diaperCream: boolean; teacherNote?: string }
+	| { kind: "bottle"; sourceId: string; start: number; amount?: number; units: "oz"; bottleType: BottleType; teacherNote?: string }
 	| { kind: "sleep"; sourceId: string; start: number; end: number };
 
 export interface Skipped {
@@ -55,7 +55,8 @@ function mapEntry(entry: TadpolesEntry): PlannedEntry | string {
 				sourceId: entry.id,
 				start: entry.action_time,
 				mode,
-				notes: events.has("diaper_cream") ? "Diaper cream" : undefined,
+				diaperCream: events.has("diaper_cream"),
+				teacherNote: teacherNote(entry.note),
 			};
 		}
 		case "food": {
@@ -68,6 +69,7 @@ function mapEntry(entry: TadpolesEntry): PlannedEntry | string {
 				amount: entry.numeric_amount ?? entry.amount ?? undefined,
 				units: "oz",
 				bottleType: bottleType(entry.contents_id),
+				teacherNote: teacherNote(entry.note),
 			};
 		}
 		case "nap": {
@@ -85,4 +87,16 @@ function bottleType(contentsId: string | null | undefined): BottleType {
 	if (contentsId == null || contentsId === "breastmilk") return "Breast Milk";
 	if (contentsId === "formula") return "Formula";
 	return "Other";
+}
+
+function teacherNote(note: string | null | undefined): string | undefined {
+	const trimmed = note?.trim();
+	return trimmed ? trimmed : undefined;
+}
+
+/** Text for the Huckleberry entry's "notes" field: diaper cream and/or the teacher's note. */
+export function huckleberryNotes(entry: PlannedEntry): string | undefined {
+	if (entry.kind === "sleep") return undefined;
+	const parts = [entry.kind === "diaper" && entry.diaperCream ? "Diaper cream" : undefined, entry.teacherNote].filter((p) => p);
+	return parts.length ? parts.join(". ") : undefined;
 }

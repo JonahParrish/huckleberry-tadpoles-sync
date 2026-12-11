@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { notify } from "../src/notify";
+import { describeEntry, notify } from "../src/notify";
 
 const env = { NTFY_SERVER: "https://ntfy.sh", NTFY_TOPIC: "secret-topic" } as Env;
 
@@ -82,5 +82,16 @@ describe("notification acknowledgment", () => {
 		await expect(notify(env, "t", "m")).rejects.toMatchObject({ stage: "ntfy-publish", reason: "invalid-response", message: "Sync failed" });
 		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("SECRET TOPIC")));
 		await expect(notify(env, "t", "m")).rejects.toMatchObject({ stage: "ntfy-publish", reason: "request-failed", message: "Sync failed" });
+	});
+});
+
+describe("describeEntry", () => {
+	it("flags teacher notes without sending their text to ntfy", () => {
+		const tz = "America/New_York";
+		const diaper = describeEntry({ kind: "diaper", sourceId: "d", start: 1781286120, mode: "both", diaperCream: true, teacherNote: "Slight redness" }, tz);
+		const bottle = describeEntry({ kind: "bottle", sourceId: "b", start: 1781271780, amount: 5, units: "oz", bottleType: "Breast Milk", teacherNote: "Only half" }, tz);
+		expect(diaper).toBe("1:42 PM diaper (both, diaper cream, teacher note)");
+		expect(bottle).toBe("9:43 AM bottle (5 oz breast milk, teacher note)");
+		expect(describeEntry({ kind: "diaper", sourceId: "d", start: 1781286120, mode: "pee", diaperCream: false }, tz)).toBe("1:42 PM diaper (pee)");
 	});
 });

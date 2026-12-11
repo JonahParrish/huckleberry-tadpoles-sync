@@ -113,6 +113,11 @@ describe("syncDate", () => {
 			bottleType: { stringValue: "Breast Milk" },
 			offset: { doubleValue: 240 },
 		});
+		expect(services.docs.get(bottleKey)).not.toHaveProperty("notes");
+
+		const noted = (collection: string) => services.intervals(collection).map((k) => services.data(k).notes).filter(Boolean);
+		expect(noted("feed")).toEqual(["Only finished half, topped off later"]);
+		expect(noted("diaper")).toEqual(["Blowout, changed outfit", "Diaper cream. Slight redness", "Diaper cream"]);
 
 		const sleep = services.data(services.intervals("sleep")[0]);
 		expect(sleep).toMatchObject({ offset: 240, end_offset: 240 });
