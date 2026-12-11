@@ -226,7 +226,7 @@ curl -i -X POST -H "Authorization: Bearer $TOKEN" \
 
 This route publishes a fixed generic test message using the deployed Worker's ntfy settings. It does not contact Tadpoles or Huckleberry, write tracker data, accept arbitrary message contents, or depend on the cron hour. It requires the same Bearer authorization and manual-access opt-in as `/sync`.
 
-The diagnostic revision header is `X-Sync-Build: notification-diagnostics-v1`. A successful response contains `"accepted": true` and `"status": 200` (or another successful ntfy HTTP status). This means ntfy returned a matching publication acknowledgment; it **does not** confirm a phone alert was displayed. Check the topic in the app and your phone's notification settings. If it appears in the app but produces no alert, check topic muting, notification permissions, Focus/Do Not Disturb and background delivery. If it is absent entirely, verify the exact server/topic subscription and the deployed `NTFY_TOPIC` secret. Replace that secret with `npx wrangler secret put NTFY_TOPIC` only if it differs from the subscribed topic.
+The diagnostic revision header is `X-Sync-Build: notification-diagnostics-v2`. A successful response contains `"accepted": true` and `"status": 200` (or another successful ntfy HTTP status). This means ntfy returned a matching publication acknowledgment; it **does not** confirm a phone alert was displayed. Check the topic in the app and your phone's notification settings. If it appears in the app but produces no alert, check topic muting, notification permissions, Focus/Do Not Disturb and background delivery. If it is absent entirely, verify the exact server/topic subscription and the deployed `NTFY_TOPIC` secret. Replace that secret with `npx wrangler secret put NTFY_TOPIC` only if it differs from the subscribed topic.
 
 Failures return safe diagnostics such as `Sync failed: ntfy-publish (upstream HTTP 429)`; no topic name, token, message payload or upstream response body is returned. HTTP 401/403 from ntfy means access was rejected; HTTP 429 means the publisher was rate-limited. A request failure means no HTTP response was obtained. A successful status with an invalid acknowledgment is reported as an unexpected API response instead of claiming publication succeeded.
 
@@ -235,7 +235,9 @@ For scheduled runs, distinguish these log messages:
 - `Skipping cron ...`: no sync or notification was attempted; a successful Cloudflare invocation alone does not prove the job ran.
 - `Scheduled sync completed`: the sync finished, but publishing has not yet completed.
 - `Notification accepted by ntfy`: ntfy acknowledged the scheduled notification. If the phone still has no alert, check the subscription/client delivery path.
-- `Scheduled sync or notification failed` with `ntfy-publish`: publishing failed after the sync; use the safe status/reason to troubleshoot.
+- `Scheduled sync failed`: the sync itself failed and a high-priority FAILED alert is attempted.
+- `ntfy rate-limited the publish; retrying`: ntfy.sh returned HTTP 429. It limits requests per IP address, and Workers share outbound IPs with other Cloudflare customers, so this can happen even though the Worker publishes once a day. The Worker waits (honoring `Retry-After`) and retries up to four times.
+- `Completion notification failed` with `ntfy-publish`: the sync finished and its data is in Huckleberry, but publishing failed even after retries. No FAILED alert is sent for this case; use the safe status/reason to troubleshoot.
 
 A direct publish followed by a cache poll using local settings can verify the local topic, but does not prove the deployed Worker has the same topic secret. Also allow a short interval before polling a freshly published message; an immediate cache read may not see it yet.
 
@@ -344,10 +346,10 @@ curl -i -H "Authorization: Bearer $TOKEN" \
 This revision returns:
 
 ```text
-X-Sync-Build: notification-diagnostics-v1
+X-Sync-Build: notification-diagnostics-v2
 ```
 
-Header names may appear lowercase. `login-diagnostics-v3` identifies the older login diagnostic revision; `notification-diagnostics-v1` additionally includes the deployed notification test and acknowledgment logging. These values identify diagnostic revisions, not unique deployment IDs. If it is absent or different, check that you deployed from the updated checkout and are calling the correct Worker's main URL. A successful JSON response with this header confirms that the deployed sync works; review the result before switching to POST with `write=1`.
+Header names may appear lowercase. `login-diagnostics-v3` identifies the older login diagnostic revision; `notification-diagnostics-v1` added the deployed notification test and acknowledgment logging; `notification-diagnostics-v2` adds ntfy 429 retries and separates notification failures from sync failures. These values identify diagnostic revisions, not unique deployment IDs. If it is absent or different, check that you deployed from the updated checkout and are calling the correct Worker's main URL. A successful JSON response with this header confirms that the deployed sync works; review the result before switching to POST with `write=1`.
 
 When reporting a failure, share only the `X-Sync-Build` header and the error text. Do not share successful response data unless scrubbed, and avoid `curl -v`, which prints the Authorization header.
 
@@ -415,7 +417,7 @@ If you kept your existing public topic and did not enable topic access controls,
 | Cloudflare reports success, but no notification arrived | A skipped invocation is also successful. Look for `Notification accepted by ntfy`, or use `/notify-test` to test publication immediately. |
 | Cron logs `Skipping cron …` | The scheduled time is outside `SYNC_HOUR` in `TIMEZONE`. One of the two normal DST-covering crons is expected to skip. A temporary test requires changing both the cron and `SYNC_HOUR`. |
 | Newly added cron has not fired | Allow up to 15 minutes for propagation; schedule a test at least 20 minutes ahead and verify the UTC conversion. |
-| Scheduled sync completed but notification failed | The completion log precedes publishing. Check for a subsequent failure and verify `NTFY_SERVER`, `NTFY_TOPIC`, and optional `NTFY_TOKEN`, topic permissions, and the phone subscription. |
+| Scheduled sync completed but notification failed | Look for `Completion notification failed`. HTTP 429 means ntfy.sh rate-limited the shared Cloudflare IP; the Worker already retried. Otherwise verify `NTFY_SERVER`, `NTFY_TOPIC`, and optional `NTFY_TOKEN`, topic permissions, and the phone subscription. |
 | Failure notification could not be delivered | Check ntfy access/configuration and availability; the original sync may also have failed. |
 | Notifications contain only generic status | Expected unless `NOTIFICATION_DETAILS` is explicitly `"true"`. |
 | Entries listed as unsupported | That Tadpoles entry type is not supported yet; review it in the app and add it by hand if needed. |

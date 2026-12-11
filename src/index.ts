@@ -12,27 +12,34 @@ export default {
 			return;
 		}
 		const date = localDate(firedAt, env.TIMEZONE);
+		let result: Awaited<ReturnType<typeof syncDate>>;
 		try {
-			const result = await syncDate(env, date, false);
-			const { subject, text } = summarize(result, env.TIMEZONE);
-			console.log("Scheduled sync completed");
+			result = await syncDate(env, date, false);
+		} catch (error) {
+			console.error("Scheduled sync failed", safeDiagnostic(error));
+			try {
+				await notify(env, "Daycare sync FAILED", "The sync failed. Review account access and retry with an authenticated manual dry run.", true);
+			} catch (notifyError) {
+				console.error("Failure notification could not be delivered", safeDiagnostic(notifyError));
+			}
+			throw new Error("Scheduled sync failed");
+		}
+		console.log("Scheduled sync completed");
+		// The data is already in Huckleberry; a publishing problem must not be reported as a failed sync.
+		const { subject, text } = summarize(result, env.TIMEZONE);
+		try {
 			const receipt = await notify(env, env.NOTIFICATION_DETAILS === "true" ? subject : "Daycare sync completed",
 				env.NOTIFICATION_DETAILS === "true" ? text : "Sync completed. Use an authenticated manual dry run to review details.");
 			console.log("Notification accepted by ntfy", { status: receipt.status });
 		} catch (error) {
-			console.error("Scheduled sync or notification failed", safeDiagnostic(error));
-			try {
-				await notify(env, "Daycare sync FAILED", "The sync or its notification failed. Review account access and retry with an authenticated manual dry run.", true);
-			} catch {
-				console.error("Failure notification could not be delivered");
-			}
-			throw new Error("Scheduled sync or notification failed");
+			console.error("Completion notification failed", safeDiagnostic(error));
+			throw new Error("Completion notification failed");
 		}
 	},
 
 	/** Manual runs are opt-in; GET previews, POST with write=1 writes. */
 	async fetch(request, env): Promise<Response> {
-		const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Sync-Build": "notification-diagnostics-v1" };
+		const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Sync-Build": "notification-diagnostics-v2" };
 		const reply = (body: string, status: number) => new Response(body, { status, headers });
 		const url = new URL(request.url);
 		if (env.MANUAL_SYNC_ENABLED !== "true" || (url.pathname !== "/sync" && url.pathname !== "/notify-test")) return reply("Not found", 404);

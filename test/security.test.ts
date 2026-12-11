@@ -98,9 +98,21 @@ describe("notification and error privacy", () => {
 		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("SECRET TOPIC")));
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			await expect(worker.scheduled({ scheduledTime: Date.parse("2026-06-12T21:00:00Z"), cron: "cron" } as ScheduledController, env, {} as ExecutionContext)).rejects.toThrow("Scheduled sync or notification failed");
+			await expect(worker.scheduled({ scheduledTime: Date.parse("2026-06-12T21:00:00Z"), cron: "cron" } as ScheduledController, env, {} as ExecutionContext)).rejects.toThrow("Scheduled sync failed");
 			expect(JSON.stringify(log.mock.calls)).not.toMatch(/PRIVATE ACCOUNT DATA|SECRET TOPIC/);
 		} finally { log.mockRestore(); }
+	});
+	it("does not send a FAILED alert when the sync succeeded but its notification failed", async () => {
+		const fetchMock = vi.fn().mockImplementation(async () => new Response("denied", { status: 403 }));
+		vi.stubGlobal("fetch", fetchMock);
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(worker.scheduled({ scheduledTime: Date.parse("2026-06-12T21:00:00Z"), cron: "0 21 * * mon-fri" } as ScheduledController, env, {} as ExecutionContext)).rejects.toThrow("Completion notification failed");
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			expect(JSON.parse(fetchMock.mock.calls[0][1].body).title).toBe("Daycare sync completed");
+			expect(error).toHaveBeenCalledWith("Completion notification failed", "Sync failed: ntfy-publish (upstream HTTP 403)");
+		} finally { log.mockRestore(); error.mockRestore(); }
 	});
 });
 
@@ -179,7 +191,7 @@ describe("redirect refusal on Workers", () => {
 describe("login diagnostic revision", () => {
 	it("identifies the diagnostic revision in manual response headers", async () => {
 		const response = await run(request());
-		expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v1");
+		expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v2");
 	});
 	it.each([
 		["not json PRIVATE DATA", "invalid-json"],
@@ -223,7 +235,7 @@ describe("deployed notification test", () => {
 			expect(response.status).toBe(200);
 			expect(await response.json()).toEqual({ accepted: true, status: 200, message: "ntfy accepted the test notification; phone delivery is not confirmed" });
 			expect(response.headers.get("Cache-Control")).toBe("no-store");
-			expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v1");
+			expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v2");
 			expect(syncDate).not.toHaveBeenCalled();
 			expect(fetchMock).toHaveBeenCalledTimes(1);
 			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ topic: env.NTFY_TOPIC, title: "Daycare notification delivery test" });
@@ -239,12 +251,12 @@ describe("deployed notification test", () => {
 		expect(syncDate).not.toHaveBeenCalled();
 	});
 	it("reports a safe publishing status without exposing upstream bodies or topics", async () => {
-		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("SECRET TOPIC AND BODY", { status: 429 })));
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("SECRET TOPIC AND BODY", { status: 403 })));
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const response = await run(notificationRequest());
 			expect(response.status).toBe(502);
-			expect(await response.text()).toBe("Sync failed: ntfy-publish (upstream HTTP 429)");
+			expect(await response.text()).toBe("Sync failed: ntfy-publish (upstream HTTP 403)");
 			expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET");
 		} finally { log.mockRestore(); }
 	});

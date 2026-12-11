@@ -50,25 +50,34 @@ export async function notify(env: Env, title: string, message: string, failure =
 	if (server.protocol !== "https:" || server.username || server.password || typeof env.NTFY_TOPIC !== "string" || !env.NTFY_TOPIC.trim()) {
 		throw new SyncFailure("ntfy-publish", "invalid-notification-config");
 	}
+	const headers = new Headers({ "Content-Type": "application/json" });
+	if (env.NTFY_TOKEN) headers.set("Authorization", `Bearer ${env.NTFY_TOKEN}`);
 	// Keep normal caching for background delivery and reconnecting subscribers.
+	const init: RequestInit = {
+		method: "POST",
+		redirect: "manual",
+		headers,
+		body: JSON.stringify({
+			topic: env.NTFY_TOPIC,
+			title,
+			message: message.length > 3500 ? `${message.slice(0, 3500)}\n…(truncated)` : message,
+			priority: failure ? 5 : 3,
+			tags: [failure ? "warning" : "baby_bottle"],
+		}),
+	};
 	let res: Response;
-	try {
-		const headers = new Headers({ "Content-Type": "application/json" });
-		if (env.NTFY_TOKEN) headers.set("Authorization", `Bearer ${env.NTFY_TOKEN}`);
-		res = await fetch(env.NTFY_SERVER, {
-			method: "POST",
-			redirect: "manual",
-			headers,
-			body: JSON.stringify({
-				topic: env.NTFY_TOPIC,
-				title,
-				message: message.length > 3500 ? `${message.slice(0, 3500)}\n…(truncated)` : message,
-				priority: failure ? 5 : 3,
-				tags: [failure ? "warning" : "baby_bottle"],
-			}),
-		});
-	} catch {
-		throw new SyncFailure("ntfy-publish", "request-failed");
+	for (let attempt = 1; ; attempt++) {
+		try {
+			res = await fetch(env.NTFY_SERVER, init);
+		} catch {
+			throw new SyncFailure("ntfy-publish", "request-failed");
+		}
+		// ntfy.sh rate-limits per IP, and Workers share egress IPs with other tenants, so a single
+		// daily publish can still get 429. Wait (honoring Retry-After) and try again.
+		if (res.status !== 429 || attempt >= RATE_LIMIT_RETRY_DELAYS_SEC.length + 1) break;
+		console.log("ntfy rate-limited the publish; retrying", { attempt });
+		await res.body?.cancel();
+		await sleep(retryDelaySec(res.headers.get("Retry-After"), attempt) * 1000);
 	}
 	if (!res.ok) throw new SyncFailure("ntfy-publish", "unexpected", res.status);
 	let receipt: unknown;
@@ -83,3 +92,15 @@ export async function notify(env: Env, title: string, message: string, failure =
 	}
 	return { accepted: true, status: res.status };
 }
+
+/** Waits before each retry after a 429; total stays well under the scheduled handler's time limit. */
+const RATE_LIMIT_RETRY_DELAYS_SEC = [10, 30, 60, 120];
+const MAX_RETRY_AFTER_SEC = 180;
+
+function retryDelaySec(retryAfter: string | null, attempt: number): number {
+	const fallback = RATE_LIMIT_RETRY_DELAYS_SEC[attempt - 1];
+	const seconds = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) : NaN;
+	return Number.isFinite(seconds) ? Math.min(Math.max(seconds, 1), MAX_RETRY_AFTER_SEC) : fallback;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
