@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
     "deploy": "wrangler deploy",
+    "sync-page-link": "node scripts/sync-page-link.mjs",
     "test": "vitest run",
     "typecheck": "wrangler types && tsc --noEmit"
   },

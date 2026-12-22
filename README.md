@@ -179,6 +179,24 @@ npm run deploy
 
 That's it. Each weekday, the sync now runs soon after pickup (or at the final hour), and your phone gets a notification when it's done.
 
+### 6. Optional: add a "Sync now" button for your phone
+
+If you want a way to sync on demand (say, the report came in after the last check, or you just don't want to wait), turn on the sync page. It's a one-button web page served by your Worker, and it works on any phone without an app.
+
+Run this with your Worker's URL (printed by `npm run deploy`):
+
+```sh
+npm run sync-page-link -- https://huckleberry-tadpoles-sync.<your-subdomain>.workers.dev
+```
+
+It creates a random key, saves it to Cloudflare as the `SYNC_PAGE_TOKEN` secret, and prints a link like `https://…workers.dev/#3f9c…`. Send that link privately to anyone who should have the button, such as by text. On each phone:
+
+1. Open the link.
+2. Add it to the home screen: on iPhone, tap **Share → Add to Home Screen**; on Android, tap **⋮ → Add to Home screen**.
+3. Tap **Sync today** whenever you want. The page shows what was added, such as "Added 2 diapers, 1 bottle and 1 nap", and the day's first sync sends the usual notification.
+
+See [Using the sync page](#using-the-sync-page) for what it can and can't do.
+
 ## Updating an existing deployment
 
 From the repository directory, install the dependencies from the updated lockfile, check the changes, and redeploy:
@@ -191,6 +209,11 @@ npm run deploy
 ```
 
 If Wrangler asks you to authenticate, run `npx wrangler login` and retry. Existing Cloudflare secrets remain in place; you do not need to enter the Tadpoles or Huckleberry credentials again. Settings in `.dev.vars` apply to local development, so configure production options in `wrangler.jsonc` and production credentials with `wrangler secret put`.
+
+### Changes when upgrading to the sync page
+
+- **New, optional "Sync now" page.** It stays off until you create a link with `npm run sync-page-link` (see [step 6](#6-optional-add-a-sync-now-button-for-your-phone)). Nothing changes for existing deployments until then.
+- **The diagnostic header is now `X-Sync-Build: sync-page-v1`.**
 
 ### Changes when upgrading to sync-at-pickup
 
@@ -229,6 +252,22 @@ After deployment, confirm the next scheduled run in `npx wrangler tail` or the C
 - **On failure:** a high-priority generic alert from the final run. Failed pickup checks only log, since the next check retries 30 minutes later. Raw exceptions, upstream response bodies and account identifiers are excluded.
 - **Detailed notifications:** set `NOTIFICATION_DETAILS` to `"true"` in Wrangler vars to include counts, routine details, skipped entries and publication warnings. Use a private topic before opting in.
 
+### Using the sync page
+
+The page at your Worker's URL is on only while the `SYNC_PAGE_TOKEN` secret is set (see [step 6](#6-optional-add-a-sync-now-button-for-your-phone)). Its button:
+
+- **Syncs today only, for real.** It writes to Huckleberry, like the scheduled runs. Tapping it again is safe: entries already synced are skipped.
+- **Works before pickup too.** It syncs whatever the daycare has logged so far and says the report may be incomplete. The pickup checks and the final run add the rest later.
+- **Notifies on the day's first sync**, the same as a pickup check. If the page synced first, the scheduled runs stay quiet unless they add something.
+- **Shows counts only**, with no times or notes, and is limited to a few runs a minute.
+
+The key in the link (after the `#`) is the password. Browsers never send that part of a link to a server, so it doesn't show up in Cloudflare logs, but anyone who has the link can run today's sync. The key can't do anything else: it can't read past days, see sync details, or use the manual `/sync` API, which has its own `SYNC_TOKEN`.
+
+- **New phone, or the page asks you to paste a link:** some home-screen shortcuts drop the part after the `#`. Paste the whole link once; that phone remembers it.
+- **"This link doesn't work anymore":** the key was replaced. Ask for the new link.
+- **Replace the key** (for example, if a link was shared by mistake): run `npm run sync-page-link -- <your Worker URL>` again. Old links stop working right away.
+- **Turn the page off:** `npx wrangler secret delete SYNC_PAGE_TOKEN`. The URL then returns "Not found".
+
 ### Testing notifications without running a sync
 
 A public ntfy.sh topic works with the Worker; self-hosting and `NTFY_TOKEN` are not required. Keep `NTFY_SERVER` as `https://ntfy.sh` and `NTFY_TOPIC` equal to the topic subscribed to in your phone app. Use an authentication token only if you configure topic access controls.
@@ -242,7 +281,7 @@ curl -i -X POST -H "Authorization: Bearer $TOKEN" \
 
 This route publishes a fixed generic test message using the deployed Worker's ntfy settings. It does not contact Tadpoles or Huckleberry, write tracker data, accept arbitrary message contents, or depend on the cron hour. It requires the same Bearer authorization and manual-access opt-in as `/sync`.
 
-The diagnostic revision header is `X-Sync-Build: notification-diagnostics-v2`. A successful response contains `"accepted": true` and `"status": 200` (or another successful ntfy HTTP status). This means ntfy returned a matching publication acknowledgment; it **does not** confirm a phone alert was displayed. Check the topic in the app and your phone's notification settings. If it appears in the app but produces no alert, check topic muting, notification permissions, Focus/Do Not Disturb and background delivery. If it is absent entirely, verify the exact server/topic subscription and the deployed `NTFY_TOPIC` secret. Replace that secret with `npx wrangler secret put NTFY_TOPIC` only if it differs from the subscribed topic.
+The diagnostic revision header is `X-Sync-Build: sync-page-v1`. A successful response contains `"accepted": true` and `"status": 200` (or another successful ntfy HTTP status). This means ntfy returned a matching publication acknowledgment; it **does not** confirm a phone alert was displayed. Check the topic in the app and your phone's notification settings. If it appears in the app but produces no alert, check topic muting, notification permissions, Focus/Do Not Disturb and background delivery. If it is absent entirely, verify the exact server/topic subscription and the deployed `NTFY_TOPIC` secret. Replace that secret with `npx wrangler secret put NTFY_TOPIC` only if it differs from the subscribed topic.
 
 Failures return safe diagnostics such as `Sync failed: ntfy-publish (upstream HTTP 429)`; no topic name, token, message payload or upstream response body is returned. HTTP 401/403 from ntfy means access was rejected; HTTP 429 means the publisher was rate-limited. A request failure means no HTTP response was obtained. A successful status with an invalid acknowledgment is reported as an unexpected API response instead of claiming publication succeeded.
 
@@ -337,6 +376,7 @@ Or open the Worker's **Observability** tab in the Cloudflare dashboard.
 - **Credentials:** use Cloudflare Worker secrets in production. Local `.dev.vars*` and `.env*` files are ignored (except example files). Ignore rules do not protect previously committed secrets or forced additions.
 - **Data minimization:** teacher notes and photos are not written to Huckleberry. Scheduled runs log completion/failure messages with safe failure stages and HTTP statuses, and failures never include upstream response bodies. Cloudflare invocation metadata may still include manual request dates and URLs. Never put passwords, tokens or topic names in request URLs.
 - **Notifications:** routine details are excluded by default. Public ntfy topics allow anyone with the topic name to read messages or forge alerts. Use a private topic with anonymous access denied for stronger protection. HTTPS protects transport; the relay and phone push infrastructure remain trusted parties.
+- **Sync page:** off unless `SYNC_PAGE_TOKEN` is set. Its key can only run today's sync (add-only, safe to repeat) and see counts. It is kept in the link's `#` fragment, which browsers don't send to servers, and is sent as a Bearer header. The page loads nothing from other sites, sends no referrer, and can't be framed. Authorized runs are rate-limited to a few a minute. The link is stored in the browser and in any message you sent it in; replace the key if it leaks.
 - **Manual access:** disabled unless explicitly enabled, protected by a Bearer token of at least 32 characters, and uncached. GET previews; POST with `write=1` writes. A stolen token permits reading historical sync results and triggering writes. There is no built-in rate limit; disable manual access when unused or protect it with Cloudflare Access/rate limits.
 - **Child selection:** Huckleberry must have exactly one child. Multiple matching Tadpoles reports cause the sync to stop rather than silently choosing one. This does not verify that the sole child on each account is the same person; check your first dry run.
 - **Firebase app key:** the key in `src/huckleberry.ts` is public client configuration, not an account credential. Data access must be enforced by the provider's authentication and Firestore rules, which this repository cannot audit.
@@ -368,10 +408,10 @@ curl -i -H "Authorization: Bearer $TOKEN" \
 This revision returns:
 
 ```text
-X-Sync-Build: notification-diagnostics-v2
+X-Sync-Build: sync-page-v1
 ```
 
-Header names may appear lowercase. `login-diagnostics-v3` identifies the older login diagnostic revision; `notification-diagnostics-v1` added the deployed notification test and acknowledgment logging; `notification-diagnostics-v2` adds ntfy 429 retries and separates notification failures from sync failures. These values identify diagnostic revisions, not unique deployment IDs. If it is absent or different, check that you deployed from the updated checkout and are calling the correct Worker's main URL. A successful JSON response with this header confirms that the deployed sync works; review the result before switching to POST with `write=1`.
+Header names may appear lowercase. `login-diagnostics-v3` identifies the older login diagnostic revision; `notification-diagnostics-v1` added the deployed notification test and acknowledgment logging; `notification-diagnostics-v2` adds ntfy 429 retries and separates notification failures from sync failures; `sync-page-v1` adds the optional "Sync now" page. These values identify diagnostic revisions, not unique deployment IDs. If it is absent or different, check that you deployed from the updated checkout and are calling the correct Worker's main URL. A successful JSON response with this header confirms that the deployed sync works; review the result before switching to POST with `write=1`.
 
 When reporting a failure, share only the `X-Sync-Build` header and the error text. Do not share successful response data unless scrubbed, and avoid `curl -v`, which prints the Authorization header.
 
