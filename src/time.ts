@@ -32,3 +32,8 @@ export function localDayBounds(date: string, timeZone: string): [number, number]
 export function localHour(at: Date, timeZone: string): number {
 	return Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).format(at));
 }
+
+/** The minute (0–59) in `timeZone` at the given instant; differs from UTC in half-hour-offset zones. */
+export function localMinute(at: Date, timeZone: string): number {
+	return Number(new Intl.DateTimeFormat("en-US", { timeZone, minute: "numeric" }).format(at));
+}

@@ -1,21 +1,29 @@
 import { safeDiagnostic } from "./errors";
 import { notify, summarize } from "./notify";
 import { syncDate } from "./sync";
-import { localDate, localHour } from "./time";
+import { scheduledRun, shouldNotify } from "./schedule";
+import { localDate } from "./time";
 
 export default {
 	async scheduled(controller, env, ctx): Promise<void> {
 		const firedAt = new Date(controller.scheduledTime);
-		// Two UTC crons cover daylight saving; only the one landing on SYNC_HOUR local time runs.
-		if (localHour(firedAt, env.TIMEZONE) !== Number(env.SYNC_HOUR)) {
-			console.log(`Skipping cron ${controller.cron}: not ${env.SYNC_HOUR}:00 in ${env.TIMEZONE}`);
+		// UTC crons cover both sides of daylight saving; local time decides which ticks run.
+		const run = scheduledRun(firedAt, env);
+		if (!run) {
+			console.log(`Skipping cron ${controller.cron}: outside the sync window in ${env.TIMEZONE}`);
 			return;
 		}
 		const date = localDate(firedAt, env.TIMEZONE);
 		let result: Awaited<ReturnType<typeof syncDate>>;
 		try {
-			result = await syncDate(env, date, false);
+			result = await syncDate(env, date, false, { onlyIfPublished: run === "pickup-check" });
 		} catch (error) {
+			if (run === "pickup-check") {
+				// Checks repeat every interval, so a brief outage shouldn't raise an alert each time.
+				// The final run still alerts if the problem persists.
+				console.error("Pickup check failed", safeDiagnostic(error));
+				throw new Error("Pickup check failed");
+			}
 			console.error("Scheduled sync failed", safeDiagnostic(error));
 			try {
 				await notify(env, "Daycare sync FAILED", "The sync failed. Review account access and retry with an authenticated manual dry run.", true);
@@ -24,7 +32,15 @@ export default {
 			}
 			throw new Error("Scheduled sync failed");
 		}
-		console.log("Scheduled sync completed");
+		if (run === "pickup-check" && !result.published) {
+			console.log("Pickup check: report not published yet");
+			return;
+		}
+		console.log(run === "pickup-check" ? "Pickup sync completed" : "Scheduled sync completed");
+		if (!shouldNotify(run, result, env)) {
+			console.log("Nothing new since an earlier sync today; no notification sent");
+			return;
+		}
 		// The data is already in Huckleberry; a publishing problem must not be reported as a failed sync.
 		const { subject, text } = summarize(result, env.TIMEZONE);
 		try {

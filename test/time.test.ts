@@ -21,7 +21,7 @@ describe("time helpers", () => {
 
 	it("schedules the crons by weekday name (Cloudflare reads 1-5 as Sunday-Thursday)", () => {
 		const config = readFileSync("wrangler.jsonc", "utf8");
-		expect(config).toContain('"crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]');
+		expect(config).toContain('"crons": ["*/30 15-22 * * mon-fri"]');
 	});
 
 	it("computes local day bounds", () => {
