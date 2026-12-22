@@ -12,7 +12,7 @@ const token = "a".repeat(64);
 const env = { MANUAL_SYNC_ENABLED: "true", SYNC_TOKEN: token, TIMEZONE: "America/New_York", SYNC_HOUR: "17", NTFY_SERVER: "https://ntfy.sh", NTFY_TOPIC: "private" } as unknown as Env;
 const result = { date: "2026-06-12", dryRun: true, reportFound: false, created: [], alreadySynced: [], alreadyLoggedManually: [], skipped: [] };
 const request = (query = "", method = "GET", authorization = `Bearer ${token}`) => new Request(`https://worker.example/sync${query}`, { method, headers: { Authorization: authorization } });
-const run = (req: Request, bindings = env) => worker.fetch(req as Parameters<typeof worker.fetch>[0], bindings);
+const run = (req: Request, bindings = env) => worker.fetch(req as Parameters<typeof worker.fetch>[0], bindings, { waitUntil() {} } as unknown as ExecutionContext);
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -191,7 +191,7 @@ describe("redirect refusal on Workers", () => {
 describe("login diagnostic revision", () => {
 	it("identifies the diagnostic revision in manual response headers", async () => {
 		const response = await run(request());
-		expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v2");
+		expect(response.headers.get("X-Sync-Build")).toBe("sync-page-v1");
 	});
 	it.each([
 		["not json PRIVATE DATA", "invalid-json"],
@@ -235,7 +235,7 @@ describe("deployed notification test", () => {
 			expect(response.status).toBe(200);
 			expect(await response.json()).toEqual({ accepted: true, status: 200, message: "ntfy accepted the test notification; phone delivery is not confirmed" });
 			expect(response.headers.get("Cache-Control")).toBe("no-store");
-			expect(response.headers.get("X-Sync-Build")).toBe("notification-diagnostics-v2");
+			expect(response.headers.get("X-Sync-Build")).toBe("sync-page-v1");
 			expect(syncDate).not.toHaveBeenCalled();
 			expect(fetchMock).toHaveBeenCalledTimes(1);
 			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ topic: env.NTFY_TOPIC, title: "Daycare notification delivery test" });

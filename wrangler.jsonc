@@ -11,6 +11,11 @@
     // Use day names: Cloudflare numbers weekdays 1=Sunday, so "1-5" would mean Sunday-Thursday.
     "crons": ["*/30 15-22 * * mon-fri"]
   },
+  // Limits the "Sync now" page to a few runs a minute. namespace_id only needs to be unique
+  // among rate limiters in your Cloudflare account.
+  "ratelimits": [
+    { "name": "SYNC_PAGE_LIMITER", "namespace_id": "48213", "simple": { "limit": 5, "period": 60 } }
+  ],
   "vars": {
     "TIMEZONE": "America/New_York",
     "SYNC_START_HOUR": "11", // earliest pickup: sync as soon as the report is published after this
@@ -20,6 +25,7 @@
   }
   // Secrets (wrangler secret put / .dev.vars):
   //   TADPOLES_EMAIL, TADPOLES_PASSWORD, HUCKLEBERRY_EMAIL, HUCKLEBERRY_PASSWORD, SYNC_TOKEN,
-  //   NTFY_TOPIC, optional NTFY_TOKEN (use a topic with anonymous access denied)
+  //   NTFY_TOPIC, optional NTFY_TOKEN (use a topic with anonymous access denied),
+  //   optional SYNC_PAGE_TOKEN (turns on the "Sync now" page; set it with npm run sync-page-link)
   // Optional vars: MANUAL_SYNC_ENABLED="true", NOTIFICATION_DETAILS="true". Both default off.
 }

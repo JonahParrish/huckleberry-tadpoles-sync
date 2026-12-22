@@ -39,7 +39,12 @@ export function pickupStartHour(config: ScheduleConfig): number | undefined {
  * earlier run already wrote stays quiet unless it added something new at the final run.
  */
 export function shouldNotify(run: ScheduledRun, result: SyncResult, config: ScheduleConfig): boolean {
-	if (run === "pickup-check") return result.created.length > 0 && result.alreadySynced.length === 0;
+	if (run === "pickup-check") return firstSyncOfDay(result);
 	const handledByPickupCheck = pickupStartHour(config) !== undefined && result.created.length === 0 && result.alreadySynced.length > 0;
 	return !handledByPickupCheck;
+}
+
+/** True when this run wrote the day's first entries; later runs find them already synced. */
+export function firstSyncOfDay(result: SyncResult): boolean {
+	return result.created.length > 0 && result.alreadySynced.length === 0;
 }
