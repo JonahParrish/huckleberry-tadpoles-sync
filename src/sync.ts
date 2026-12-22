@@ -19,7 +19,12 @@ export interface SyncResult {
 	skipped: Skipped[];
 }
 
-export async function syncDate(env: Env, date: string, dryRun: boolean): Promise<SyncResult> {
+export interface SyncOptions {
+	/** Stop before contacting Huckleberry unless the daycare has published (checked out) the report. */
+	onlyIfPublished?: boolean;
+}
+
+export async function syncDate(env: Env, date: string, dryRun: boolean, options: SyncOptions = {}): Promise<SyncResult> {
 	let stage: SyncStage = "configuration";
 	try {
 		for (const key of ["TADPOLES_EMAIL", "TADPOLES_PASSWORD", "HUCKLEBERRY_EMAIL", "HUCKLEBERRY_PASSWORD"] as const) {
@@ -46,6 +51,7 @@ export async function syncDate(env: Env, date: string, dryRun: boolean): Promise
 		if (!report) return result;
 		result.reportFound = true;
 		result.published = report.published;
+		if (options.onlyIfPublished && !report.published) return result;
 
 		stage = "mapping";
 		const plan = planReport(report);

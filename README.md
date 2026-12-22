@@ -1,6 +1,6 @@
 # huckleberry-tadpoles-sync
 
-A Cloudflare Worker that copies your child's daycare day from **Tadpoles** into **Huckleberry** every weekday afternoon: diapers, bottles and naps. No more re-entering the daily report by hand, and no more gaps in Huckleberry's sleep predictions on the days you forget.
+A Cloudflare Worker that copies your child's daycare day from **Tadpoles** into **Huckleberry** every weekday afternoon, soon after pickup: diapers, bottles and naps. No more re-entering the daily report by hand, and no more gaps in Huckleberry's sleep predictions on the days you forget.
 
 When it finishes, it sends a push notification to your phone (via [ntfy](https://ntfy.sh)) reporting success or failure. Detailed notifications are an explicit opt-in.
 
@@ -10,8 +10,9 @@ When it finishes, it sends a push notification to your phone (via [ntfy](https:/
 ## How it works
 
 ```
- weekday 5pm (your time zone)
-          │
+ weekdays, every 30 min from 11am (your time zone)
+          │   until the daycare publishes the day's report at checkout,
+          │   with a final run at 5pm
           ▼
  ┌─────────────────┐   1. log in, fetch today's daily report
  │ Cloudflare      │ ─────────────────────────────────────────▶ Tadpoles
@@ -73,32 +74,40 @@ npx wrangler login
 
 ### 2. Choose your schedule and time zone
 
-The defaults are **5pm US Eastern, Monday–Friday**. Set them in `wrangler.jsonc`:
+The defaults are **US Eastern, Monday–Friday**: check every 30 minutes from **11am**, and do a final run at **5pm**. Set them in `wrangler.jsonc`:
 
 ```jsonc
 "vars": {
   "TIMEZONE": "America/New_York", // any IANA time zone name
-  "SYNC_HOUR": "17",              // local hour to sync (24h clock)
+  "SYNC_START_HOUR": "11",        // earliest pickup (24h clock)
+  "SYNC_HOUR": "17",              // final run (24h clock)
   ...
 }
 ```
 
-Pick a time after pickup. Daycare reports are usually published at checkout, and a sync that runs earlier only gets part of the day. (Whatever it missed gets added when you rerun that day; see [Running a day by hand](#running-a-day-by-hand).)
+How the two hours work:
 
-**If you change the time zone or hour, also change `triggers.crons`.** Cloudflare's cron schedules run in UTC, so the Worker fires at two UTC hours, one matching standard time and one matching daylight saving time. It skips whichever one isn't `SYNC_HOUR` in your time zone. For example, 5pm Eastern is 22:00 UTC in winter and 21:00 UTC in summer:
+- **From `SYNC_START_HOUR`:** every 30 minutes, the Worker asks Tadpoles whether today's report is published. Daycares publish it at checkout, so an early pickup gets synced within about half an hour, with no action from you. Until then, each check is a quick look at Tadpoles; Huckleberry isn't contacted.
+- **At `SYNC_HOUR`:** a final run syncs whatever is there, published or not. This picks up late or regular pickups, and anything added after an earlier sync.
+
+**If you change the time zone or either hour, also change `triggers.crons`.** Cloudflare's cron schedules run in UTC, so the cron covers a range of UTC hours wide enough for both standard and daylight saving time. The Worker skips any check that falls outside your local window. For example, 11am–5pm Eastern is 16:00–22:00 UTC in winter and 15:00–21:00 UTC in summer, so the cron spans 15:00–22:30:
 
 ```jsonc
-"crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]
+"crons": ["*/30 15-22 * * mon-fri"]
 ```
 
-| Your zone, 5pm | Crons (UTC) |
+| Your zone, 11am–5pm | Crons (UTC) |
 |---|---|
-| US Eastern | `0 21 * * mon-fri`, `0 22 * * mon-fri` |
-| US Central | `0 22 * * mon-fri`, `0 23 * * mon-fri` |
-| US Mountain | `0 23 * * mon-fri`, `0 0 * * tue-sat` |
-| US Pacific | `0 0 * * tue-sat`, `0 1 * * tue-sat` |
+| US Eastern | `*/30 15-22 * * mon-fri` |
+| US Central | `*/30 16-23 * * mon-fri` |
+| US Mountain | `*/30 17-23 * * mon-fri`, `0 0 * * tue-sat` |
+| US Pacific | `*/30 18-23 * * mon-fri`, `*/30 0-1 * * tue-sat` |
 
-When 5pm local is after midnight UTC, the UTC day is one later. That's why those rows use `tue-sat` (Tuesday–Saturday UTC), which is still Monday–Friday where you live. Zones without daylight saving only need one cron.
+When the window runs past midnight UTC, the UTC day is one later. That's why those rows add a `tue-sat` cron (Tuesday–Saturday UTC), which is still Monday–Friday where you live.
+
+**Only want one run a day?** Set `"SYNC_START_HOUR": ""` and use a cron that fires only at `SYNC_HOUR`, such as `"0 21 * * mon-fri", "0 22 * * mon-fri"` for 5pm Eastern.
+
+**If your daycare publishes reports before pickup** (for example, first thing in the morning), the first check after `SYNC_START_HOUR` syncs part of the day, and later checks add the rest without notifying you again. If you'd rather sync once, after the day is over, use the one-run setup above.
 
 Write weekdays as names, not numbers. [Cloudflare numbers them 1 = Sunday through 7 = Saturday](https://developers.cloudflare.com/workers/configuration/cron-triggers/), unlike standard Unix cron, so `1-5` would run Sunday–Thursday and skip Friday.
 
@@ -168,7 +177,7 @@ Then deploy:
 npm run deploy
 ```
 
-That's it. The sync now runs every weekday at your chosen hour, and your phone gets a notification after each run.
+That's it. Each weekday, the sync now runs soon after pickup (or at the final hour), and your phone gets a notification when it's done.
 
 ## Updating an existing deployment
 
@@ -182,6 +191,12 @@ npm run deploy
 ```
 
 If Wrangler asks you to authenticate, run `npx wrangler login` and retry. Existing Cloudflare secrets remain in place; you do not need to enter the Tadpoles or Huckleberry credentials again. Settings in `.dev.vars` apply to local development, so configure production options in `wrangler.jsonc` and production credentials with `wrangler secret put`.
+
+### Changes when upgrading to sync-at-pickup
+
+- **The schedule now checks every 30 minutes from `SYNC_START_HOUR` (default 11am) and syncs as soon as the daycare publishes the day's report.** The `SYNC_HOUR` run stays as a final run. If you use the default Eastern schedule, `npm run deploy` picks up the new cron and settings from `wrangler.jsonc`. If you customized your time zone or hours, add `SYNC_START_HOUR` and update `triggers.crons` using the table in [step 2](#2-choose-your-schedule-and-time-zone).
+- **You get one notification per day in most cases:** from whichever run synced the day first. The final run notifies only if it adds something new, finds nothing, or fails.
+- **To keep a single daily run**, set `"SYNC_START_HOUR": ""` and keep your old crons.
 
 ### Changes when upgrading to the security-hardened version
 
@@ -210,8 +225,8 @@ After deployment, confirm the next scheduled run in `npx wrangler tail` or the C
 
 ### Notifications
 
-- **After each run:** a generic completion notice. A completion can mean no report was found; use an authenticated dry run to check details.
-- **On failure:** a high-priority generic alert. Raw exceptions, upstream response bodies and account identifiers are excluded.
+- **After the day syncs:** a generic completion notice, from the first check after pickup or from the final run. Later runs that find nothing new stay quiet. A completion from the final run can mean no report was found; use an authenticated dry run to check details.
+- **On failure:** a high-priority generic alert from the final run. Failed pickup checks only log, since the next check retries 30 minutes later. Raw exceptions, upstream response bodies and account identifiers are excluded.
 - **Detailed notifications:** set `NOTIFICATION_DETAILS` to `"true"` in Wrangler vars to include counts, routine details, skipped entries and publication warnings. Use a private topic before opting in.
 
 ### Testing notifications without running a sync
@@ -233,8 +248,11 @@ Failures return safe diagnostics such as `Sync failed: ntfy-publish (upstream HT
 
 For scheduled runs, distinguish these log messages:
 
-- `Skipping cron ...`: no sync or notification was attempted; a successful Cloudflare invocation alone does not prove the job ran.
-- `Scheduled sync completed`: the sync finished, but publishing has not yet completed.
+- `Skipping cron ...`: the tick fell outside your local window, so no sync or notification was attempted. Several ticks each day are expected to skip, because the UTC cron covers both sides of daylight saving. A successful Cloudflare invocation alone does not prove the job ran.
+- `Pickup check: report not published yet`: a pickup check found no published report; Huckleberry was not contacted.
+- `Pickup check failed`: a pickup check failed. No alert is sent; the next check retries, and the final run alerts if the problem persists.
+- `Pickup sync completed` / `Scheduled sync completed`: a pickup check or the final run finished the sync, but publishing has not yet completed.
+- `Nothing new since an earlier sync today; no notification sent`: an earlier run already synced and notified.
 - `Notification accepted by ntfy`: ntfy acknowledged the scheduled notification. If the phone still has no alert, check the subscription/client delivery path.
 - `Scheduled sync failed`: the sync itself failed and a high-priority FAILED alert is attempted.
 - `ntfy rate-limited the publish; retrying`: ntfy.sh returned HTTP 429. It limits requests per IP address, and Workers share outbound IPs with other Cloudflare customers, so this can happen even though the Worker publishes once a day. The Worker waits (honoring `Retry-After`) and retries up to four times.
@@ -270,28 +288,30 @@ Use this to backfill a missed day, or to finish a day whose report was published
 
 ### Testing the deployed cron job today
 
-A successful manual request to the deployed URL verifies the production sync, but it does **not** exercise the `scheduled()` handler, the local-hour guard, or notifications. To test those after the usual 5pm run, temporarily schedule an additional real Cron Trigger. Cloudflare documents local cron-testing tools, but no production “Run now” command; `/__scheduled` is a development route, not a production endpoint.
+A successful manual request to the deployed URL verifies the production sync, but it does **not** exercise the `scheduled()` handler, the local-time guard, or notifications. To test those after the usual 5pm run, temporarily schedule an additional real Cron Trigger. Cloudflare documents local cron-testing tools, but no production “Run now” command; `/__scheduled` is a development route, not a production endpoint.
 
-1. Choose a test time at least **20 minutes in the future**. Cron changes can take [up to 15 minutes to propagate](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
-2. Add a temporary expression to `triggers.crons` in `wrangler.jsonc`, keeping the two normal schedules. Cron expressions use **UTC**, including any date/day rollover.
-3. Set `vars.SYNC_HOUR` to the test time's **local hour in `TIMEZONE`**. This is required: the handler skips any invocation outside that hour, regardless of the cron expression.
-4. Run `npm run deploy`, then watch `npx wrangler tail` or the Worker's **Observability** tab in the Cloudflare dashboard around the scheduled time. Look for `Scheduled sync completed` and confirm the push notification arrives. Also check for a subsequent failure: the completion log precedes notification publishing.
-5. **After the test, remove the temporary cron, restore `SYNC_HOUR` to your usual hour (`"17"` by default), and run `npm run deploy` again.** A cron expression repeats until removed; it is not a one-shot job.
+1. Choose a test time **on the hour** (the final run only happens at minute :00 local), at least **20 minutes in the future**. Cron changes can take [up to 15 minutes to propagate](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+2. Add a temporary expression to `triggers.crons` in `wrangler.jsonc`, keeping the normal schedule. Cron expressions use **UTC**, including any date/day rollover.
+3. Set `vars.SYNC_HOUR` to the test time's **local hour in `TIMEZONE`**. This is required: the handler skips any invocation outside its local window, regardless of the cron expression.
+4. Set `vars.SYNC_START_HOUR` to `""`. Otherwise, if that day was already synced, the final run treats it as handled and sends no notification.
+5. Run `npm run deploy`, then watch `npx wrangler tail` or the Worker's **Observability** tab in the Cloudflare dashboard around the scheduled time. Look for `Scheduled sync completed` and confirm the push notification arrives. Also check for a subsequent failure: the completion log precedes notification publishing.
+6. **After the test, remove the temporary cron, restore `SYNC_HOUR` and `SYNC_START_HOUR` to your usual hours (`"17"` and `"11"` by default), and run `npm run deploy` again.** A cron expression repeats until removed; it is not a one-shot job.
 
-For example, **7:30pm US Eastern during daylight saving time (UTC−4)** is 23:30 UTC. If that time is still at least 20 minutes ahead, the temporary configuration would be:
+For example, **7pm US Eastern during daylight saving time (UTC−4)** is 23:00 UTC. If that time is still at least 20 minutes ahead, the temporary configuration would be:
 
 ```jsonc
 "triggers": {
-  "crons": ["0 21 * * mon-fri", "0 22 * * mon-fri", "30 23 * * *"]
+  "crons": ["*/30 15-22 * * mon-fri", "0 23 * * *"]
 },
 "vars": {
   // Keep the other existing vars.
   "TIMEZONE": "America/New_York",
+  "SYNC_START_HOUR": "",
   "SYNC_HOUR": "19"
 }
 ```
 
-Adjust the example for the actual date, time zone and UTC offset; in Eastern standard time, 7:30pm is 00:30 UTC the next day. Keep schedule changes in `wrangler.jsonc` so subsequent deployments use the intended configuration.
+Adjust the example for the actual date, time zone and UTC offset; in Eastern standard time, 7pm is 00:00 UTC the next day. Keep schedule changes in `wrangler.jsonc` so subsequent deployments use the intended configuration.
 
 This test performs a **real write sync for the local date at the scheduled time** and sends a notification. Entries already synced should be skipped. It does not depend on `MANUAL_SYNC_ENABLED`, so you can disable manual HTTP access after testing without affecting cron runs.
 
@@ -307,6 +327,7 @@ Or open the Worker's **Observability** tab in the Cloudflare dashboard.
 
 - **One-way, add-only.** If a teacher edits or deletes an entry after it was synced, Huckleberry isn't updated. Fix it in the app.
 - **Solids and potty aren't synced yet.** They're listed in the dry-run response. Pull requests are welcome; a sample of the Tadpoles data for a day with solids is the main thing needed.
+- **More frequent logins.** Pickup checks sign in to Tadpoles up to 12 times a weekday, and to Huckleberry on each check after the report is published, instead of once a day. That's still light use, but if you'd rather keep it to one run, see [step 2](#2-choose-your-schedule-and-time-zone).
 - **Free plan limit.** Each run on the free Workers plan can make 50 outside requests. A sync uses about 18 plus 1 per new entry, so up to roughly 30 new entries a day, far more than a typical daycare day.
 - **Fragile by nature.** If Tadpoles or Huckleberry change their private APIs, the sync fails and you get an alert. Check for updates here, or open an issue.
 
@@ -416,14 +437,14 @@ If you kept your existing public topic and did not enable topic access controls,
 | No notifications after upgrading, especially with the phone app in the background | Redeploy the notification caching fix described above; also check for publishing failures in Worker logs. |
 | Manual sync worked, but no notification | Expected: manual requests do not send notifications. Use [Testing the deployed cron job today](#testing-the-deployed-cron-job-today) to exercise the full cron path. |
 | Cloudflare reports success, but no notification arrived | A skipped invocation is also successful. Look for `Notification accepted by ntfy`, or use `/notify-test` to test publication immediately. |
-| Cron logs `Skipping cron …` | The scheduled time is outside `SYNC_HOUR` in `TIMEZONE`. One of the two normal DST-covering crons is expected to skip. A temporary test requires changing both the cron and `SYNC_HOUR`. |
+| Cron logs `Skipping cron …` | The scheduled time is outside `SYNC_START_HOUR`–`SYNC_HOUR`:00 in `TIMEZONE`. Several ticks a day are expected to skip, because the UTC cron covers both sides of daylight saving. A temporary test requires changing both the cron and `SYNC_HOUR`. |
 | Newly added cron has not fired | Allow up to 15 minutes for propagation; schedule a test at least 20 minutes ahead and verify the UTC conversion. |
 | Scheduled sync completed but notification failed | Look for `Completion notification failed`. HTTP 429 means ntfy.sh rate-limited the shared Cloudflare IP; the Worker already retried. Otherwise verify `NTFY_SERVER`, `NTFY_TOPIC`, and optional `NTFY_TOKEN`, topic permissions, and the phone subscription. |
 | Failure notification could not be delivered | Check ntfy access/configuration and availability; the original sync may also have failed. |
 | Notifications contain only generic status | Expected unless `NOTIFICATION_DETAILS` is explicitly `"true"`. |
 | Entries listed as unsupported | That Tadpoles entry type is not supported yet; review it in the app and add it by hand if needed. |
 
-After a temporary scheduled test, remove the extra cron, restore the normal `SYNC_HOUR`, and redeploy. Disabling manual HTTP access afterward does not disable scheduled runs.
+After a temporary scheduled test, remove the extra cron, restore the normal `SYNC_HOUR` and `SYNC_START_HOUR`, and redeploy. Disabling manual HTTP access afterward does not disable scheduled runs.
 
 ## Development
 

@@ -160,6 +160,25 @@ describe("syncDate", () => {
 		expect(services.data("feed/c1").prefs).toMatchObject({ lastBottle: { start: 1781300780 } });
 	});
 
+	it("pickup checks stop before contacting Huckleberry until the report is published", async () => {
+		const unpublished = structuredClone(fixture);
+		for (const report of unpublished.payload.daily_reports) report.published = false;
+		vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname === "/remote/v2/activities/daily_report/parent/query") return Response.json(unpublished);
+			return services.fetch(input, init);
+		}));
+		const result = await syncDate(env, "2026-06-12", false, { onlyIfPublished: true });
+		expect(result).toMatchObject({ reportFound: true, published: false, created: [] });
+		expect(vi.mocked(fetch).mock.calls.every(([input]) => new URL(String(input)).host === "www.tadpoles.com")).toBe(true);
+		expect(services.writes).toBe(0);
+	});
+
+	it("pickup checks sync normally once the report is published", async () => {
+		const result = await syncDate(env, "2026-06-12", false, { onlyIfPublished: true });
+		expect(result.created).toHaveLength(13);
+	});
+
 	it("rejects missing credentials before contacting either service", async () => {
 		await expect(syncDate({ ...env, HUCKLEBERRY_PASSWORD: "" }, "2026-06-12", true)).rejects.toMatchObject({ stage: "configuration", reason: "missing-credentials" });
 		expect(fetch).not.toHaveBeenCalled();

@@ -6,14 +6,15 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "triggers": {
-    // 5pm Eastern, after pickup. Cron is UTC, so fire at both 21:00 (EDT) and 22:00 (EST);
-    // the handler skips whichever one isn't SYNC_HOUR in TIMEZONE.
+    // Every 30 minutes from 11am to 5pm Eastern. Cron is UTC, so the range spans both EDT and EST
+    // (15:00-22:30 UTC); the handler skips ticks outside SYNC_START_HOUR to SYNC_HOUR:00 in TIMEZONE.
     // Use day names: Cloudflare numbers weekdays 1=Sunday, so "1-5" would mean Sunday-Thursday.
-    "crons": ["0 21 * * mon-fri", "0 22 * * mon-fri"]
+    "crons": ["*/30 15-22 * * mon-fri"]
   },
   "vars": {
     "TIMEZONE": "America/New_York",
-    "SYNC_HOUR": "17",
+    "SYNC_START_HOUR": "11", // earliest pickup: sync as soon as the report is published after this
+    "SYNC_HOUR": "17",       // final run: syncs whatever's there, published or not
     "NTFY_SERVER": "https://ntfy.sh",
     "MANUAL_SYNC_ENABLED": "false"
   }
